@@ -63,12 +63,29 @@ fun MusicApp() {
     var reordering by remember { mutableStateOf<Album?>(null) }
     var version by remember { mutableIntStateOf(0) } // растёт после сохранения
     val albumListState = rememberLazyListState()
+    var showPlayer by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var openedArtist by remember { mutableStateOf<String?>(null) }
     val trackListState = rememberLazyListState()
     val artistListState = rememberLazyListState()
     val player = remember { Player(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { player.release() } }
+
+    // После редактора снова включаем тот же трек и открываем плеер
+    var resume by remember { mutableStateOf<Resume?>(null) }
+    LaunchedEffect(resume, editing, albums) {
+        val saved = resume ?: return@LaunchedEffect
+        val list = albums ?: return@LaunchedEffect // после сохранения ждём новый список
+        if (editing != null) return@LaunchedEffect
+        val byId = list.flatMap { it.tracks }.associateBy { it.id }
+        val queue = saved.ids.mapNotNull { byId[it] }
+        val index = queue.indexOfFirst { it.id == saved.id }
+        if (index >= 0) {
+            player.play(queue, index, saved.position)
+            showPlayer = true
+        }
+        resume = null
+    }
 
     LaunchedEffect(hasPermission, version) {
         if (hasPermission) {
@@ -78,7 +95,6 @@ fun MusicApp() {
         }
     }
 
-    var showPlayer by remember { mutableStateOf(false) }
     // Если музыку остановили, закрываем большой экран
     LaunchedEffect(player.current == null) {
         if (player.current == null) showPlayer = false
@@ -137,7 +153,7 @@ fun MusicApp() {
                 list.isEmpty() -> Text("Музыка не найдена", Modifier.padding(16.dp))
                 artist != null -> {
                     BackHandler { openedArtist = null }
-                    ArtistScreen(artist, player, onBack = { openedArtist = null }, onEdit = edit)
+                    ArtistScreen(artist, player, onBack = { openedArtist = null })
                 }
                 else -> Column {
                     TabRow(selectedTabIndex = tab) {
@@ -150,7 +166,7 @@ fun MusicApp() {
                         }
                     }
                     when (tab) {
-                        0 -> TrackList(list, trackListState, player, edit)
+                        0 -> TrackList(list, trackListState, player)
                         1 -> ArtistList(artists, artistListState) { openedArtist = it.key }
                         else -> AlbumList(list, albumListState) { openedId = it.tracks.first().id }
                     }
@@ -165,6 +181,18 @@ fun MusicApp() {
         enter = slideInVertically { it },
         exit = slideOutVertically { it }
     ) {
-        NowPlayingScreen(player, onClose = { showPlayer = false })
+        NowPlayingScreen(
+            player,
+            onClose = { showPlayer = false },
+            onEdit = {
+                val track = albums?.flatMap { it.tracks }?.find { it.id == player.current?.id }
+                if (track != null) {
+                    showPlayer = false
+                    resume = player.snapshot()
+                    player.stop() // не меняем файл, который сейчас играет
+                    editing = EditTarget(listOf(track), false)
+                }
+            }
+        )
     }
 }

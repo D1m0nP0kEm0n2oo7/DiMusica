@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable
-fun NowPlayingScreen(player: Player, onClose: () -> Unit) {
+fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
     val track = player.current ?: return
     BackHandler { onClose() }
 
@@ -47,8 +47,9 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit) {
             Modifier.statusBarsPadding().navigationBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.Start)) {
-                Text("⌄ Свернуть")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onClose) { Text("⌄ Свернуть") }
+                TextButton(onClick = onEdit) { Text("✎") }
             }
             // Обложка занимает всё свободное место и остаётся квадратной
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

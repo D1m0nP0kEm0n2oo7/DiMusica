@@ -75,6 +75,9 @@ class PlaybackService : MediaSessionService() {
 
 data class NowPlaying(val id: Long, val title: String, val artist: String)
 
+// Что играло перед редактированием: очередь, трек и место в нём
+data class Resume(val ids: List<Long>, val id: Long, val position: Long)
+
 // Через этот класс экраны управляют сервисом
 class Player(context: Context) {
     var current by mutableStateOf<NowPlaying?>(null)
@@ -119,7 +122,14 @@ class Player(context: Context) {
         repeat = c.repeatMode
     }
 
-    fun play(tracks: List<Track>, index: Int) {
+    fun snapshot(): Resume? {
+        val c = controller ?: return null
+        val id = c.currentMediaItem?.mediaId?.toLong() ?: return null
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId.toLong() }
+        return Resume(ids, id, c.currentPosition)
+    }
+
+    fun play(tracks: List<Track>, index: Int, position: Long = 0L) {
         val c = controller ?: return
         if (tracks[index].id == current?.id) {
             toggle()
@@ -140,7 +150,7 @@ class Player(context: Context) {
                 )
                 .build()
         }
-        c.setMediaItems(items, index, 0L)
+        c.setMediaItems(items, index, position)
         c.prepare()
         c.play()
     }

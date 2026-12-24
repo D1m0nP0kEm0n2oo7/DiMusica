@@ -111,8 +111,7 @@ fun AlbumScreen(
             TrackRow(
                 track, player,
                 leading = { Text("${index + 1}") },
-                onClick = { player.play(album.tracks, index) },
-                onEdit = onEdit
+                onClick = { player.play(album.tracks, index) }
             )
         }
     }
