@@ -1,0 +1,209 @@
+package com.example.music
+
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player as Media3Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+
+// Сервис играет музыку в фоне и показывает уведомление с кнопками
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val audio = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val exo = ExoPlayer.Builder(this)
+            .setAudioAttributes(audio, true) // пауза при звонке
+            .setHandleAudioBecomingNoisy(true) // пауза, если отключили наушники
+            .build()
+        exo.repeatMode = Media3Player.REPEAT_MODE_ALL
+
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        session = MediaSession.Builder(this, exo)
+            .setSessionActivity(openApp)
+            .setCallback(object : MediaSession.Callback {
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: MutableList<MediaItem>
+                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
+                    mediaItems.map {
+                        it.buildUpon().setUri(it.requestMetadata.mediaUri).build()
+                    }.toMutableList()
+                )
+            })
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+}
+
+data class NowPlaying(val id: Long, val title: String, val artist: String)
+
+// Через этот класс экраны управляют сервисом
+class Player(context: Context) {
+    var current by mutableStateOf<NowPlaying?>(null)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var shuffle by mutableStateOf(false)
+        private set
+    var repeat by mutableIntStateOf(Media3Player.REPEAT_MODE_ALL)
+        private set
+
+    private var controller: MediaController? = null
+    private val future = MediaController.Builder(
+        context,
+        SessionToken(context, ComponentName(context, PlaybackService::class.java))
+    ).buildAsync()
+
+    init {
+        future.addListener({
+            if (!future.isCancelled) {
+                val c = future.get()
+                controller = c
+                c.addListener(object : Media3Player.Listener {
+                    override fun onEvents(player: Media3Player, events: Media3Player.Events) = sync()
+                })
+                sync()
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun sync() {
+        val c = controller ?: return
+        current = c.currentMediaItem?.let {
+            NowPlaying(
+                it.mediaId.toLong(),
+                it.mediaMetadata.title.toString(),
+                it.mediaMetadata.artist.toString()
+            )
+        }
+        isPlaying = c.isPlaying
+        shuffle = c.shuffleModeEnabled
+        repeat = c.repeatMode
+    }
+
+    fun play(tracks: List<Track>, index: Int) {
+        val c = controller ?: return
+        if (tracks[index].id == current?.id) {
+            toggle()
+            return
+        }
+        val items = tracks.map {
+            MediaItem.Builder()
+                .setMediaId(it.id.toString())
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder().setMediaUri(it.uri).build()
+                )
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(it.title)
+                        .setArtist(it.artist)
+                        .setAlbumTitle(it.album)
+                        .build()
+                )
+                .build()
+        }
+        c.setMediaItems(items, index, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun toggle() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else c.play()
+    }
+
+    fun next() {
+        controller?.seekToNext()
+    }
+
+    fun previous() {
+        controller?.seekToPrevious()
+    }
+
+    fun switchShuffle() {
+        controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    }
+
+    fun switchRepeat() {
+        controller?.let {
+            it.repeatMode = if (it.repeatMode == Media3Player.REPEAT_MODE_ALL) {
+                Media3Player.REPEAT_MODE_ONE
+            } else {
+                Media3Player.REPEAT_MODE_ALL
+            }
+        }
+    }
+
+    fun stop() {
+        controller?.stop()
+        controller?.clearMediaItems()
+    }
+
+    fun release() {
+        MediaController.releaseFuture(future)
+    }
+}
+
+@Composable
+fun NowPlayingBar(player: Player) {
+    val track = player.current ?: return
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
+            Text(track.title, maxLines = 1)
+            Text(track.artist, maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { player.previous() }) { Text("⏮") }
+                Button(onClick = { player.toggle() }) {
+                    Text(if (player.isPlaying) "Пауза" else "Играть")
+                }
+                TextButton(onClick = { player.next() }) { Text("⏭") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { player.switchShuffle() }) {
+                    Text(if (player.shuffle) "Случайно" else "По порядку")
+                }
+                TextButton(onClick = { player.switchRepeat() }) {
+                    Text(
+                        if (player.repeat == Media3Player.REPEAT_MODE_ONE) "Повтор трека"
+                        else "Повтор альбома"
+                    )
+                }
+            }
+        }
+    }
+}
