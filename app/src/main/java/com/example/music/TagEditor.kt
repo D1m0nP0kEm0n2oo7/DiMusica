@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -124,6 +123,12 @@ private fun readPicture(context: Context, uri: Uri): ByteArray? {
     }.toByteArray()
 }
 
+// «Исполнитель альбома» читаем прямо из файла
+private fun readAlbumArtist(context: Context, uri: Uri): String =
+    context.contentResolver.openFileDescriptor(uri, "r")?.use {
+        TagLib.getMetadata(it.dup().detachFd())?.propertyMap?.get("ALBUMARTIST")?.firstOrNull()
+    } ?: ""
+
 @Composable
 fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
@@ -135,12 +140,21 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
     var title by remember { mutableStateOf(first.title) }
     var artist by remember { mutableStateOf(oldArtist) }
     var album by remember { mutableStateOf(first.album) }
-    var allArtists by remember { mutableStateOf(sameArtist) }
+    var albumArtist by remember { mutableStateOf("") }
+    var oldAlbumArtist by remember { mutableStateOf<String?>(null) } // null, пока читаем
     var cover by remember { mutableStateOf<ByteArray?>(null) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
     BackHandler { if (!saving) onCancel() }
+
+    LaunchedEffect(Unit) {
+        val values = withContext(Dispatchers.IO) {
+            target.tracks.map { readAlbumArtist(context, it.uri) }.distinct()
+        }
+        albumArtist = values.singleOrNull() ?: "" // у треков разные значения
+        oldAlbumArtist = albumArtist
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -152,9 +166,9 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
         val tags = mutableMapOf<String, String>()
         if (!target.isAlbum && title.isNotBlank() && title != first.title) tags["TITLE"] = title
         if (album.isNotBlank() && album != first.album) tags["ALBUM"] = album
-        if (artist.isNotBlank() && artist != oldArtist) {
-            if (target.isAlbum) tags["ALBUMARTIST"] = artist
-            if (!target.isAlbum || allArtists) tags["ARTIST"] = artist
+        if (artist.isNotBlank() && artist != oldArtist) tags["ARTIST"] = artist
+        if (albumArtist.isNotBlank() && albumArtist != oldAlbumArtist) {
+            tags["ALBUMARTIST"] = albumArtist
         }
         return Changes(tags, cover)
     }
@@ -211,18 +225,14 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
                 label = { Text("Название") })
         }
         OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(),
-            label = { Text("Исполнитель") })
-        if (target.isAlbum) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(allArtists, { allArtists = it })
-                Text("Заменить исполнителя у всех треков")
-            }
-        }
+            label = { Text(if (target.isAlbum) "Исполнитель всех треков" else "Исполнитель") })
+        OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(),
+            label = { Text("Исполнитель альбома") })
         OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(),
             label = { Text("Альбом") })
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !saving,
+                enabled = !saving && oldAlbumArtist != null,
                 onClick = {
                     val changes = buildChanges()
                     if (changes.tags.isEmpty() && changes.cover == null) onCancel()
