@@ -30,14 +30,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Берём обложку прямо из самого файла
-private fun readCover(context: Context, uri: Uri): ImageBitmap? {
+private fun readCover(context: Context, uri: Uri, pixels: Int): ImageBitmap? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(context, uri)
         retriever.embeddedPicture?.let { bytes ->
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            options.inSampleSize = maxOf(1, options.outWidth / 400)
+            options.inSampleSize = maxOf(1, options.outWidth / pixels)
             options.inJustDecodeBounds = false
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
         }
@@ -50,17 +50,23 @@ private fun readCover(context: Context, uri: Uri): ImageBitmap? {
 
 @Composable
 fun Cover(uri: Uri, size: Dp) {
+    Cover(uri, Modifier.size(size))
+}
+
+// pixels: примерная ширина картинки, для большой обложки нужна побольше
+@Composable
+fun Cover(uri: Uri, modifier: Modifier, pixels: Int = 400) {
     val context = LocalContext.current
     var image by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uri) {
-        image = withContext(Dispatchers.IO) { readCover(context, uri) }
+        image = withContext(Dispatchers.IO) { readCover(context, uri, pixels) }
     }
     val bitmap = image
     if (bitmap != null) {
-        Image(bitmap, null, Modifier.size(size), contentScale = ContentScale.Crop)
+        Image(bitmap, null, modifier, contentScale = ContentScale.Crop)
     } else {
         Box(
-            Modifier.size(size).background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier.background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) { Text("♪") }
     }
@@ -102,25 +108,11 @@ fun AlbumScreen(
             }
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
-            ListItem(
-                leadingContent = { Text("${index + 1}") },
-                headlineContent = {
-                    Text(
-                        track.title,
-                        color = if (track.id == player.current?.id) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-                },
-                supportingContent = { Text(track.artist) },
-                trailingContent = {
-                    TextButton(onClick = { onEdit(EditTarget(listOf(track), false)) }) {
-                        Text("✎")
-                    }
-                },
-                modifier = Modifier.clickable { player.play(album.tracks, index) }
+            TrackRow(
+                track, player,
+                leading = { Text("${index + 1}") },
+                onClick = { player.play(album.tracks, index) },
+                onEdit = onEdit
             )
         }
     }

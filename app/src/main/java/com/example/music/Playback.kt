@@ -4,10 +4,13 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -142,6 +145,14 @@ class Player(context: Context) {
         c.play()
     }
 
+    // Позиция и длина текущего трека в миллисекундах
+    val position: Long get() = controller?.currentPosition ?: 0L
+    val duration: Long get() = controller?.duration?.coerceAtLeast(0L) ?: 0L
+
+    fun seekTo(position: Long) {
+        controller?.seekTo(position)
+    }
+
     fun toggle() {
         val c = controller ?: return
         if (c.isPlaying) c.pause() else c.play()
@@ -179,31 +190,49 @@ class Player(context: Context) {
     }
 }
 
+// Плашка внизу: нажмите на неё или потяните вверх, чтобы открыть плеер
 @Composable
-fun NowPlayingBar(player: Player) {
+fun NowPlayingBar(player: Player, onOpen: () -> Unit) {
     val track = player.current ?: return
-    Surface(tonalElevation = 3.dp) {
+    Surface(
+        tonalElevation = 3.dp,
+        modifier = Modifier
+            .pointerInput(Unit) {
+                var dragged = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = { if (dragged < -40.dp.toPx()) onOpen() }
+                ) { _, amount -> dragged += amount }
+            }
+            .clickable { onOpen() }
+    ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
             Text(track.title, maxLines = 1)
             Text(track.artist, maxLines = 1)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { player.previous() }) { Text("⏮") }
-                Button(onClick = { player.toggle() }) {
-                    Text(if (player.isPlaying) "Пауза" else "Играть")
-                }
-                TextButton(onClick = { player.next() }) { Text("⏭") }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { player.switchShuffle() }) {
-                    Text(if (player.shuffle) "Случайно" else "По порядку")
-                }
-                TextButton(onClick = { player.switchRepeat() }) {
-                    Text(
-                        if (player.repeat == Media3Player.REPEAT_MODE_ONE) "Повтор трека"
-                        else "Повтор альбома"
-                    )
-                }
-            }
+            PlayerButtons(player)
+        }
+    }
+}
+
+// Кнопки общие для плашки и большого экрана
+@Composable
+fun PlayerButtons(player: Player) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TextButton(onClick = { player.previous() }) { Text("⏮") }
+        Button(onClick = { player.toggle() }) {
+            Text(if (player.isPlaying) "Пауза" else "Играть")
+        }
+        TextButton(onClick = { player.next() }) { Text("⏭") }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TextButton(onClick = { player.switchShuffle() }) {
+            Text(if (player.shuffle) "Случайно" else "По порядку")
+        }
+        TextButton(onClick = { player.switchRepeat() }) {
+            Text(
+                if (player.repeat == Media3Player.REPEAT_MODE_ONE) "Повтор трека"
+                else "Повтор всех"
+            )
         }
     }
 }

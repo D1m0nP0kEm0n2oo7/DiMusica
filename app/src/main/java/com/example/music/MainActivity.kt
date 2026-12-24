@@ -10,10 +10,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -58,6 +63,10 @@ fun MusicApp() {
     var reordering by remember { mutableStateOf<Album?>(null) }
     var version by remember { mutableIntStateOf(0) } // растёт после сохранения
     val albumListState = rememberLazyListState()
+    var tab by remember { mutableIntStateOf(0) }
+    var openedArtist by remember { mutableStateOf<String?>(null) }
+    val trackListState = rememberLazyListState()
+    val artistListState = rememberLazyListState()
     val player = remember { Player(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
@@ -69,14 +78,26 @@ fun MusicApp() {
         }
     }
 
+    var showPlayer by remember { mutableStateOf(false) }
+    // Если музыку остановили, закрываем большой экран
+    LaunchedEffect(player.current == null) {
+        if (player.current == null) showPlayer = false
+    }
+
     Scaffold(
-        bottomBar = { NowPlayingBar(player) }
+        bottomBar = { NowPlayingBar(player) { showPlayer = true } }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             val list = albums
             val opened = list?.find { album -> album.tracks.any { it.id == openedId } }
             val target = editing
             val toReorder = reordering
+            val artists = remember(list) { groupArtists(list.orEmpty()) }
+            val artist = artists.find { it.key == openedArtist }
+            val edit: (EditTarget) -> Unit = {
+                player.stop() // не меняем файл, который сейчас играет
+                editing = it
+            }
             when {
                 !hasPermission -> Button(onClick = { launcher.launch(permission) }) {
                     Text("Разрешить доступ к музыке")
@@ -106,10 +127,7 @@ fun MusicApp() {
                         opened,
                         player,
                         onBack = { openedId = null },
-                        onEdit = {
-                            player.stop() // не меняем файл, который сейчас играет
-                            editing = it
-                        },
+                        onEdit = edit,
                         onReorder = {
                             player.stop()
                             reordering = opened
@@ -117,8 +135,36 @@ fun MusicApp() {
                     )
                 }
                 list.isEmpty() -> Text("Музыка не найдена", Modifier.padding(16.dp))
-                else -> AlbumList(list, albumListState) { openedId = it.tracks.first().id }
+                artist != null -> {
+                    BackHandler { openedArtist = null }
+                    ArtistScreen(artist, player, onBack = { openedArtist = null }, onEdit = edit)
+                }
+                else -> Column {
+                    TabRow(selectedTabIndex = tab) {
+                        listOf("Треки", "Исполнители", "Альбомы").forEachIndexed { i, name ->
+                            Tab(
+                                selected = tab == i,
+                                onClick = { tab = i },
+                                text = { Text(name, maxLines = 1) }
+                            )
+                        }
+                    }
+                    when (tab) {
+                        0 -> TrackList(list, trackListState, player, edit)
+                        1 -> ArtistList(artists, artistListState) { openedArtist = it.key }
+                        else -> AlbumList(list, albumListState) { openedId = it.tracks.first().id }
+                    }
+                }
             }
         }
+    }
+
+    // Рисуется поверх всего остального и выезжает снизу
+    AnimatedVisibility(
+        visible = showPlayer,
+        enter = slideInVertically { it },
+        exit = slideOutVertically { it }
+    ) {
+        NowPlayingScreen(player, onClose = { showPlayer = false })
     }
 }
