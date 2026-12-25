@@ -22,9 +22,9 @@ android {
     buildTypes {
         release {
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
+            signingConfig = signingConfigs.getByName("debug") // только для проверки
         }
     }
     compileOptions {

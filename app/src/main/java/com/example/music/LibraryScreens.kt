@@ -73,31 +73,38 @@ fun TrackList(
     selection: Selection
 ) {
     val tracks = remember(albums) {
-        albums.flatMap { it.tracks }.sortedBy { it.title.lowercase() }
+        albums.flatMap { it.tracks }.sortedByAlphabet { it.title }
     }
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-            TrackRow(
-                track, player, selection,
-                leading = { Cover(track.uri, 48.dp) },
-                onClick = { player.play(tracks, index) }
-            )
+    val names = remember(tracks) { tracks.map { it.title } }
+    IndexedList(names, state) { modifier ->
+        LazyColumn(state = state, modifier = modifier) {
+            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                TrackRow(
+                    track, player, selection,
+                    leading = { Cover(track.uri, 48.dp) },
+                    onClick = { player.play(tracks, index) }
+                )
+            }
         }
     }
 }
 
 @Composable
 fun ArtistList(artists: List<Artist>, state: LazyListState, onOpen: (Artist) -> Unit) {
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
-        items(artists, key = { it.key }) { artist ->
-            ListItem(
-                leadingContent = { Cover(artist.tracks.first().uri, 56.dp) },
-                headlineContent = { Text(artist.name) },
-                supportingContent = {
-                    Text("Альбомов: ${artist.albums.size}, треков: ${artist.tracks.size}")
-                },
-                modifier = Modifier.clickable { onOpen(artist) }
-            )
+    val sorted = remember(artists) { artists.sortedByAlphabet { it.name } }
+    val names = remember(sorted) { sorted.map { it.name } }
+    IndexedList(names, state) { modifier ->
+        LazyColumn(state = state, modifier = modifier) {
+            items(sorted, key = { it.key }) { artist ->
+                ListItem(
+                    leadingContent = { Cover(artist.tracks.first().uri, 56.dp) },
+                    headlineContent = { Text(artist.name) },
+                    supportingContent = {
+                        Text("Альбомов: ${artist.albums.size}, треков: ${artist.tracks.size}")
+                    },
+                    modifier = Modifier.clickable { onOpen(artist) }
+                )
+            }
         }
     }
 }

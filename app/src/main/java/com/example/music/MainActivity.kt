@@ -99,6 +99,7 @@ fun MusicApp() {
 
     LaunchedEffect(hasPermission, version) {
         if (hasPermission) {
+            clearCoverCache() // после редактирования обложки могли измениться
             albums = withContext(Dispatchers.IO) { loadAlbums(context) }
         } else {
             launcher.launch(permission)
