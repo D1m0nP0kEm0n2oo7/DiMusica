@@ -1,6 +1,8 @@
 package com.example.music
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -31,15 +33,20 @@ fun groupArtists(albums: List<Album>): List<Artist> =
         )
     }.sortedBy { it.key }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: Track,
     player: Player,
+    selection: Selection,
     leading: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
     ListItem(
-        leadingContent = leading,
+        leadingContent = {
+            if (selection.active) Checkbox(checked = track.id in selection.ids, onCheckedChange = null)
+            else leading()
+        },
         headlineContent = {
             Text(
                 track.title,
@@ -51,7 +58,10 @@ fun TrackRow(
             )
         },
         supportingContent = { Text(track.artist) },
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier.combinedClickable(
+            onClick = { if (selection.active) selection.toggle(track.id) else onClick() },
+            onLongClick = { selection.toggle(track.id) }
+        )
     )
 }
 
@@ -59,7 +69,8 @@ fun TrackRow(
 fun TrackList(
     albums: List<Album>,
     state: LazyListState,
-    player: Player
+    player: Player,
+    selection: Selection
 ) {
     val tracks = remember(albums) {
         albums.flatMap { it.tracks }.sortedBy { it.title.lowercase() }
@@ -67,7 +78,7 @@ fun TrackList(
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
         itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
             TrackRow(
-                track, player,
+                track, player, selection,
                 leading = { Cover(track.uri, 48.dp) },
                 onClick = { player.play(tracks, index) }
             )
@@ -95,6 +106,7 @@ fun ArtistList(artists: List<Artist>, state: LazyListState, onOpen: (Artist) -> 
 fun ArtistScreen(
     artist: Artist,
     player: Player,
+    selection: Selection,
     onBack: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
@@ -119,7 +131,7 @@ fun ArtistScreen(
             }
             itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRow(
-                    track, player,
+                    track, player, selection,
                     leading = { Text("${index + 1}") },
                     // играем всё у исполнителя, начиная с выбранного трека
                     onClick = { player.play(artist.tracks, artist.tracks.indexOf(track)) }

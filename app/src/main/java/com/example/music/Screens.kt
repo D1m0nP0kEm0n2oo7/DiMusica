@@ -90,6 +90,7 @@ fun AlbumList(albums: List<Album>, state: LazyListState, onOpen: (Album) -> Unit
 fun AlbumScreen(
     album: Album,
     player: Player,
+    selection: Selection,
     onBack: () -> Unit,
     onEdit: (EditTarget) -> Unit,
     onReorder: () -> Unit
@@ -109,7 +110,7 @@ fun AlbumScreen(
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
             TrackRow(
-                track, player,
+                track, player, selection,
                 leading = { Text("${index + 1}") },
                 onClick = { player.play(album.tracks, index) }
             )

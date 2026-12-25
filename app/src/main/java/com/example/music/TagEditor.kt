@@ -35,7 +35,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-data class EditTarget(val tracks: List<Track>, val isAlbum: Boolean)
+// isNew: собираем новый альбом из выбранных треков
+data class EditTarget(val tracks: List<Track>, val isAlbum: Boolean, val isNew: Boolean = false)
 
 // tags: только те поля, которые нужно изменить
 class Changes(val tags: Map<String, String>, val cover: ByteArray?)
@@ -110,7 +111,7 @@ suspend fun rescan(context: Context, tracks: List<Track>) {
 }
 
 // Выбранную картинку уменьшаем и переводим в JPEG
-private fun readPicture(context: Context, uri: Uri): ByteArray? {
+fun readPicture(context: Context, uri: Uri): ByteArray? {
     val original = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it)
     } ?: return null
@@ -139,7 +140,7 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
 
     var title by remember { mutableStateOf(first.title) }
     var artist by remember { mutableStateOf(oldArtist) }
-    var album by remember { mutableStateOf(first.album) }
+    var album by remember { mutableStateOf(if (target.isNew) "" else first.album) }
     var albumArtist by remember { mutableStateOf("") }
     var oldAlbumArtist by remember { mutableStateOf<String?>(null) } // null, пока читаем
     var cover by remember { mutableStateOf<ByteArray?>(null) }
@@ -154,6 +155,10 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
         }
         albumArtist = values.singleOrNull() ?: "" // у треков разные значения
         oldAlbumArtist = albumArtist
+        if (target.isNew) {
+            albumArtist = oldArtist // подсказка, если исполнитель у всех один
+            oldAlbumArtist = "" // записываем в любом случае
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -165,7 +170,7 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
     fun buildChanges(): Changes {
         val tags = mutableMapOf<String, String>()
         if (!target.isAlbum && title.isNotBlank() && title != first.title) tags["TITLE"] = title
-        if (album.isNotBlank() && album != first.album) tags["ALBUM"] = album
+        if (album.isNotBlank() && (target.isNew || album != first.album)) tags["ALBUM"] = album
         if (artist.isNotBlank() && artist != oldArtist) tags["ARTIST"] = artist
         if (albumArtist.isNotBlank() && albumArtist != oldAlbumArtist) {
             tags["ALBUMARTIST"] = albumArtist
@@ -179,9 +184,14 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
         message = "Сохраняю…"
         scope.launch {
             val errors = withContext(Dispatchers.IO + NonCancellable) {
-                val failed = target.tracks.mapNotNull { track ->
+                val failed = target.tracks.withIndex().mapNotNull { (i, track) ->
                     try {
-                        saveTrack(context, track, changes)
+                        // в новом альбоме нумеруем в порядке выделения
+                        val own = if (!target.isNew) changes else Changes(
+                            changes.tags + mapOf("TRACKNUMBER" to "${i + 1}", "DISCNUMBER" to "1"),
+                            changes.cover
+                        )
+                        saveTrack(context, track, own)
                         null
                     } catch (e: Exception) {
                         "${track.title}: ${e.message}"
@@ -209,7 +219,8 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            if (target.isAlbum) "Альбом: треков ${target.tracks.size}" else "Редактирование трека",
+            if (target.isNew) "Новый альбом: треков ${target.tracks.size}"
+            else if (target.isAlbum) "Альбом: треков ${target.tracks.size}" else "Редактирование трека",
             style = MaterialTheme.typography.headlineSmall
         )
         val picked = remember(cover) {
@@ -224,7 +235,7 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(),
                 label = { Text("Название") })
         }
-        OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(),
+        if (!target.isNew) OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(),
             label = { Text(if (target.isAlbum) "Исполнитель всех треков" else "Исполнитель") })
         OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(),
             label = { Text("Исполнитель альбома") })
@@ -232,7 +243,8 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
             label = { Text("Альбом") })
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !saving && oldAlbumArtist != null,
+                enabled = !saving && oldAlbumArtist != null &&
+                        (!target.isNew || (album.isNotBlank() && albumArtist.isNotBlank())),
                 onClick = {
                     val changes = buildChanges()
                     if (changes.tags.isEmpty() && changes.cover == null) onCancel()

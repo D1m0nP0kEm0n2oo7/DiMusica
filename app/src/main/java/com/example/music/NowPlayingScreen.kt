@@ -1,6 +1,7 @@
 package com.example.music
 
 import android.content.ContentUris
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -22,17 +23,6 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
     val track = player.current ?: return
     BackHandler { onClose() }
 
-    var position by remember(track.id) { mutableLongStateOf(player.position) }
-    var duration by remember(track.id) { mutableLongStateOf(player.duration) }
-    var dragged by remember(track.id) { mutableStateOf<Float?>(null) } // пока тянут ползунок
-    LaunchedEffect(track.id) {
-        while (true) {
-            position = player.position
-            duration = player.duration
-            delay(500)
-        }
-    }
-
     // Surface не пропускает нажатия к списку под ним
     Surface(
         Modifier.fillMaxSize().pointerInput(Unit) {
@@ -53,10 +43,7 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
             }
             // Обложка занимает всё свободное место и остаётся квадратной
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val uri = ContentUris.withAppendedId(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id
-                )
-                Cover(uri, Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)), 1000)
+                Cover(trackUri(track.id), Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)), 1000)
             }
             Spacer(Modifier.height(24.dp))
             Text(
@@ -73,25 +60,48 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(16.dp))
-            val max = duration.coerceAtLeast(1L).toFloat()
-            Slider(
-                value = (dragged ?: position.toFloat()).coerceIn(0f, max),
-                onValueChange = { dragged = it },
-                onValueChangeFinished = {
-                    dragged?.let {
-                        position = it.toLong()
-                        player.seekTo(position)
-                    }
-                    dragged = null
-                },
-                valueRange = 0f..max
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(dragged?.toLong() ?: position))
-                Text(formatTime(duration))
-            }
+            SeekBar(player, showTime = true)
             Spacer(Modifier.height(16.dp))
             PlayerButtons(player)
+        }
+    }
+}
+
+fun trackUri(id: Long): Uri =
+    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+
+// Полоса перемотки текущего трека
+@Composable
+fun SeekBar(player: Player, showTime: Boolean) {
+    val id = player.current?.id ?: return
+    var position by remember(id) { mutableLongStateOf(player.position) }
+    var duration by remember(id) { mutableLongStateOf(player.duration) }
+    var dragged by remember(id) { mutableStateOf<Float?>(null) } // пока тянут ползунок
+    LaunchedEffect(id) {
+        while (true) {
+            position = player.position
+            duration = player.duration
+            delay(500)
+        }
+    }
+
+    val max = duration.coerceAtLeast(1L).toFloat()
+    Slider(
+        value = (dragged ?: position.toFloat()).coerceIn(0f, max),
+        onValueChange = { dragged = it },
+        onValueChangeFinished = {
+            dragged?.let {
+                position = it.toLong()
+                player.seekTo(position)
+            }
+            dragged = null
+        },
+        valueRange = 0f..max
+    )
+    if (showTime) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(dragged?.toLong() ?: position))
+            Text(formatTime(duration))
         }
     }
 }

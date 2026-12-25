@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -190,6 +191,14 @@ class Player(context: Context) {
         }
     }
 
+    // Убираем удалённые треки из очереди
+    fun remove(ids: Set<Long>) {
+        val c = controller ?: return
+        for (i in c.mediaItemCount - 1 downTo 0) {
+            if (c.getMediaItemAt(i).mediaId.toLong() in ids) c.removeMediaItem(i)
+        }
+    }
+
     fun stop() {
         controller?.stop()
         controller?.clearMediaItems()
@@ -217,8 +226,17 @@ fun NowPlayingBar(player: Player, onOpen: () -> Unit) {
             .clickable { onOpen() }
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) {
-            Text(track.title, maxLines = 1)
-            Text(track.artist, maxLines = 1)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Cover(trackUri(track.id), 56.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, maxLines = 1)
+                    Text(track.artist, maxLines = 1)
+                }
+            }
+            SeekBar(player, showTime = false)
             PlayerButtons(player)
         }
     }
