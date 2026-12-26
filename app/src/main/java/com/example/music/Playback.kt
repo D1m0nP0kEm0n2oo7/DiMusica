@@ -30,6 +30,7 @@ import com.google.common.util.concurrent.ListenableFuture
 // Сервис играет музыку в фоне и показывает уведомление с кнопками
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var counter: ListenCounter? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +43,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // пауза, если отключили наушники
             .build()
         exo.repeatMode = Media3Player.REPEAT_MODE_ALL
+        counter = ListenCounter(this, exo).also { exo.addListener(it) }
 
         val openApp = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -65,6 +67,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        counter?.stop() // дописываем время, пока плеер ещё жив
         session?.run {
             player.release()
             release()
@@ -156,6 +159,19 @@ class Player(context: Context) {
         c.play()
     }
 
+    // shuffled: начать со случайного трека и перемешать, иначе играть с начала по порядку
+    fun playRandom(tracks: List<Track>, shuffled: Boolean) {
+        val c = controller ?: return
+        if (tracks.isEmpty()) return
+        val index = if (shuffled) {
+            // по возможности не тот трек, что играет сейчас
+            tracks.indices.filter { tracks[it].id != current?.id }.randomOrNull() ?: 0
+        } else 0
+        c.shuffleModeEnabled = shuffled
+        current = null // иначе play() поставит тот же трек на паузу
+        play(tracks, index)
+    }
+
     // Позиция и длина текущего трека в миллисекундах
     val position: Long get() = controller?.currentPosition ?: 0L
     val duration: Long get() = controller?.duration?.coerceAtLeast(0L) ?: 0L
@@ -236,7 +252,7 @@ fun NowPlayingBar(player: Player, onOpen: () -> Unit) {
                     Text(track.artist, maxLines = 1)
                 }
             }
-            SeekBar(player, showTime = false)
+            Spacer(Modifier.height(8.dp))
             PlayerButtons(player)
         }
     }
@@ -245,22 +261,25 @@ fun NowPlayingBar(player: Player, onOpen: () -> Unit) {
 // Кнопки общие для плашки и большого экрана
 @Composable
 fun PlayerButtons(player: Player) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = { player.previous() }) { Text("⏮") }
-        Button(onClick = { player.toggle() }) {
-            Text(if (player.isPlaying) "Пауза" else "Играть")
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { player.switchShuffle() }) {
+            if (player.shuffle) Icon(AppIcons.Shuffle, "Случайно", tint = MaterialTheme.colorScheme.primary)
+            else Icon(AppIcons.InOrder, "По порядку")
         }
-        TextButton(onClick = { player.next() }) { Text("⏭") }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = { player.switchShuffle() }) {
-            Text(if (player.shuffle) "Случайно" else "По порядку")
+        IconButton(onClick = { player.previous() }) { Icon(AppIcons.Previous, "Предыдущий") }
+        FilledIconButton(onClick = { player.toggle() }, modifier = Modifier.size(56.dp)) {
+            if (player.isPlaying) Icon(AppIcons.Pause, "Пауза")
+            else Icon(AppIcons.Play, "Играть")
         }
-        TextButton(onClick = { player.switchRepeat() }) {
-            Text(
-                if (player.repeat == Media3Player.REPEAT_MODE_ONE) "Повтор трека"
-                else "Повтор всех"
-            )
+        IconButton(onClick = { player.next() }) { Icon(AppIcons.Next, "Следующий") }
+        IconButton(onClick = { player.switchRepeat() }) {
+            if (player.repeat == Media3Player.REPEAT_MODE_ONE) {
+                Icon(AppIcons.RepeatOne, "Повтор трека", tint = MaterialTheme.colorScheme.primary)
+            } else Icon(AppIcons.RepeatAll, "Повтор всех")
         }
     }
 }

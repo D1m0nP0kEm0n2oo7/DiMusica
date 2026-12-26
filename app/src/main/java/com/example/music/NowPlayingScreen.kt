@@ -4,8 +4,10 @@ import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +21,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable
-fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
+fun NowPlayingScreen(
+    player: Player,
+    playlists: List<Playlist>,
+    onClose: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onNewPlaylist: () -> Unit,
+    onAddTo: (Playlist) -> Unit
+) {
     val track = player.current ?: return
     BackHandler { onClose() }
 
@@ -38,8 +48,8 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onClose) { Text("⌄ Свернуть") }
-                TextButton(onClick = onEdit) { Text("✎") }
+                IconButton(onClick = onClose) { Icon(AppIcons.Collapse, "Свернуть") }
+                TrackMenu(playlists, onEdit, onDelete, onNewPlaylist, onAddTo)
             }
             // Обложка занимает всё свободное место и остаётся квадратной
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -63,6 +73,52 @@ fun NowPlayingScreen(player: Player, onClose: () -> Unit, onEdit: () -> Unit) {
             SeekBar(player, showTime = true)
             Spacer(Modifier.height(16.dp))
             PlayerButtons(player)
+            // отступ снизу поднимает обложку и управление
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+}
+
+// Три точки: сначала действия с треком, после «Добавить в плейлист» список плейлистов
+@Composable
+private fun TrackMenu(
+    playlists: List<Playlist>,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onNewPlaylist: () -> Unit,
+    onAddTo: (Playlist) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+
+    @Composable
+    fun item(text: String, action: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(text) },
+            onClick = {
+                open = false
+                action()
+            }
+        )
+    }
+
+    Box {
+        IconButton(onClick = {
+            choosing = false
+            open = true
+        }) { Icon(AppIcons.More, "Действия с треком") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (choosing) {
+                item("+ Новый плейлист", onNewPlaylist)
+                playlists.forEach { playlist -> item(playlist.name) { onAddTo(playlist) } }
+            } else {
+                item("Редактировать", onEdit)
+                item("Удалить", onDelete)
+                DropdownMenuItem(
+                    text = { Text("Добавить в плейлист") },
+                    onClick = { choosing = true }
+                )
+            }
         }
     }
 }
@@ -71,6 +127,7 @@ fun trackUri(id: Long): Uri =
     ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
 // Полоса перемотки текущего трека
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeekBar(player: Player, showTime: Boolean) {
     val id = player.current?.id ?: return
@@ -86,18 +143,45 @@ fun SeekBar(player: Player, showTime: Boolean) {
     }
 
     val max = duration.coerceAtLeast(1L).toFloat()
-    Slider(
-        value = (dragged ?: position.toFloat()).coerceIn(0f, max),
-        onValueChange = { dragged = it },
-        onValueChangeFinished = {
-            dragged?.let {
-                position = it.toLong()
-                player.seekTo(position)
+    val value = (dragged ?: position.toFloat()).coerceIn(0f, max)
+    val onValueChange: (Float) -> Unit = { dragged = it }
+    val onFinished = {
+        dragged?.let {
+            position = it.toLong()
+            player.seekTo(position)
+        }
+        dragged = null
+    }
+    if (showTime) {
+        // На экране проигрывания: тонкая полоса и круглая ручка
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onFinished,
+            valueRange = 0f..max,
+            thumb = {
+                Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            },
+            track = {
+                Box(
+                    Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(value / max).fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
             }
-            dragged = null
-        },
-        valueRange = 0f..max
-    )
+        )
+    } else {
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onFinished,
+            valueRange = 0f..max
+        )
+    }
     if (showTime) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(dragged?.toLong() ?: position))

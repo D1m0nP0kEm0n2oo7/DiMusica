@@ -95,8 +95,8 @@ fun ReorderScreen(album: Album, onCancel: () -> Unit, onSaved: () -> Unit) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 ReorderableItem(reorderState, key = track.id) { dragging ->
                     ListItem(
-                        leadingContent = { Text("${index + 1}") },
-                        headlineContent = { Text(track.title) },
+                        leadingContent = { TrackNumber(index + 1) },
+                        headlineContent = { OneLine(track.title) },
                         tonalElevation = if (dragging) 6.dp else 0.dp,
                         trailingContent = {
                             IconButton(

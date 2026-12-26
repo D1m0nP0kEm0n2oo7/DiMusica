@@ -11,18 +11,26 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -145,21 +153,78 @@ fun Cover(uri: Uri, modifier: Modifier, pixels: Int = 400) {
 }
 
 @Composable
-fun AlbumList(albums: List<Album>, state: LazyListState, onOpen: (Album) -> Unit) {
-    val sorted = remember(albums) { albums.sortedByAlphabet { it.title } }
-    val names = remember(sorted) { sorted.map { it.title } }
-    IndexedList(names, state) { modifier ->
+fun AlbumList(
+    albums: List<Album>,
+    state: LazyListState,
+    sort: SortMode,
+    onOpen: (Album) -> Unit
+) {
+    val context = LocalContext.current
+    val sorted = remember(albums, sort) {
+        val all = albums.sortedByAlphabet { it.title }
+        when (sort) {
+            SortMode.NAME -> all
+            SortMode.ADDED -> all.sortedByDescending { album -> album.tracks.maxOf { it.added } }
+            SortMode.LISTENED -> {
+                val time = loadListened(context)
+                all.sortedByDescending { album -> album.tracks.sumOf { time[it.id] ?: 0L } }
+            }
+        }
+    }
+    val rows = remember(sorted, sort) { sorted.withLetters(sort == SortMode.NAME) { it.title } }
+    val names = remember(rows) { rows.map { it.letter.toString() } }
+    IndexedList(names, state, sort == SortMode.NAME) { modifier ->
         LazyColumn(state = state, modifier = modifier) {
-            items(sorted, key = { it.id }) { album ->
+            letterItems(rows, key = { it.id }) { album ->
                 ListItem(
                     leadingContent = { Cover(album.tracks.first().uri, 56.dp) },
-                    headlineContent = { Text(album.title) },
-                    supportingContent = { Text("${album.artist}, треков: ${album.tracks.size}") },
+                    headlineContent = {
+                        Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    supportingContent = {
+                        Row {
+                            // длинное имя исполнителя обрезается, а время видно всегда
+                            Text(
+                                album.artist,
+                                Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(", ${formatDuration(album.tracks.sumOf { it.duration })}", maxLines = 1)
+                        }
+                    },
                     modifier = Modifier.clickable { onOpen(album) }
                 )
             }
         }
     }
+}
+
+// 42:15, а если дольше часа, то 1:12:05
+private fun formatDuration(millis: Long): String {
+    val seconds = millis / 1000
+    val hours = seconds / 3600
+    val minutes = seconds / 60 % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds % 60)
+    else "%d:%02d".format(minutes, seconds % 60)
+}
+
+// Кнопка «Назад»: только стрелка
+@Composable
+fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(AppIcons.Back, "Назад") }
+}
+
+// Строка списка: всегда одна, длинный текст обрезается многоточием
+@Composable
+fun OneLine(text: String, color: Color = Color.Unspecified) {
+    Text(text, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+// Номер трека в колонке одной ширины, чтобы названия не сдвигались после 9
+@Composable
+fun TrackNumber(number: Int) {
+    Text("$number", Modifier.width(32.dp), textAlign = TextAlign.Center, maxLines = 1)
 }
 
 @Composable
@@ -173,21 +238,51 @@ fun AlbumScreen(
 ) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            TextButton(onClick = onBack) { Text("← Альбомы") }
-            Column(Modifier.padding(16.dp)) {
-                Cover(album.tracks.first().uri, 200.dp)
-                Text(album.title, style = MaterialTheme.typography.headlineSmall)
-                Text(album.artist)
-                OutlinedButton(onClick = { onEdit(EditTarget(album.tracks, true)) }) {
-                    Text("Редактировать альбом")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                BackButton(onBack)
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(AppIcons.More, "Действия с альбомом") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Редактировать альбом") },
+                            onClick = {
+                                menu = false
+                                onEdit(EditTarget(album.tracks, true))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Изменить порядок") },
+                            onClick = {
+                                menu = false
+                                onReorder()
+                            }
+                        )
+                    }
                 }
-                OutlinedButton(onClick = onReorder) { Text("Изменить порядок") }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Cover(
+                    album.tracks.first().uri,
+                    Modifier.fillMaxWidth(0.85f).aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
+                    1000
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    album.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center
+                )
+                Text(album.artist, textAlign = TextAlign.Center)
             }
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
             TrackRow(
                 track, player, selection,
-                leading = { Text("${index + 1}") },
+                leading = { TrackNumber(index + 1) },
                 onClick = { player.play(album.tracks, index) }
             )
         }

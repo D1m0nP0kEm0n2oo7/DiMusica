@@ -21,11 +21,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -75,9 +79,14 @@ fun MusicApp() {
     var editingPlaylist by remember { mutableStateOf<Long?>(null) }
     var reorderingPlaylist by remember { mutableStateOf<Long?>(null) }
     var tab by remember { mutableIntStateOf(0) }
+    var showProfile by remember { mutableStateOf(false) }
+    val historyIds = rememberHistory()
+    val historyListState = rememberLazyListState()
     var openedArtist by remember { mutableStateOf<String?>(null) }
     val trackListState = rememberLazyListState()
     val artistListState = rememberLazyListState()
+    val playlistListState = rememberLazyListState()
+    var sorts by remember { mutableStateOf(List(4) { loadSort(context, it) }) }
     val player = remember { Player(context.applicationContext) }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
@@ -120,15 +129,20 @@ fun MusicApp() {
     val byId = remember(list) { list.orEmpty().flatMap { it.tracks }.associateBy { it.id } }
     val playlist = playlists.find { it.id == openedPlaylist }
     val playlistTracks = playlist?.trackIds?.mapNotNull { byId[it] }
+    val history = remember(historyIds, byId) { historyIds.mapNotNull { byId[it] } }
     // Треки текущего экрана: их выделяет «Выбрать все»
-    val visible = opened?.tracks ?: artist?.tracks ?: playlistTracks ?: list.orEmpty().flatMap { it.tracks }
+    val visible = opened?.tracks ?: artist?.tracks ?: playlistTracks
+    ?: if (tab == 4) history else list.orEmpty().flatMap { it.tracks }
+
+    // Что сейчас удаляется: выделенные треки или трек из плеера
+    var pendingDelete by remember { mutableStateOf(emptySet<Long>()) }
 
     // Система сама спрашивает подтверждение и удаляет файлы
     val deleteRequest = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val deleted = selection.ids
+            val deleted = pendingDelete
             player.remove(deleted)
             // альбом ищется по треку, поэтому запоминаем один из оставшихся
             openedId = opened?.tracks?.firstOrNull { it.id !in deleted }?.id
@@ -137,15 +151,16 @@ fun MusicApp() {
         }
     }
 
-    fun delete() {
+    fun delete(ids: Set<Long>) {
         if (Build.VERSION.SDK_INT < 30) {
             toast(context, "Пока удаление работает на Android 11 и новее")
-        } else if (selection.ids.size > 2000) {
+        } else if (ids.size > 2000) {
             toast(context, "За один раз можно удалить не больше 2000 треков")
         } else {
             val request = MediaStore.createDeleteRequest(
-                context.contentResolver, selection.ids.map { trackUri(it) }
+                context.contentResolver, ids.map { trackUri(it) }
             )
+            pendingDelete = ids
             deleteRequest.launch(IntentSenderRequest.Builder(request.intentSender).build())
         }
     }
@@ -163,7 +178,7 @@ fun MusicApp() {
         bottomBar = {
             if (selection.active) SelectionBottomBar(
                 playlists = playlists,
-                onDelete = { delete() },
+                onDelete = { delete(selection.ids) },
                 onAlbum = {
                     // порядок тот же, в котором треки выделяли
                     val tracks = selection.ids.mapNotNull { byId[it] }
@@ -255,6 +270,7 @@ fun MusicApp() {
                         version++
                     }
                 )
+                showProfile -> ProfileScreen(list, artists) { showProfile = false }
                 opened != null -> {
                     BackHandler { openedId = null }
                     AlbumScreen(
@@ -306,23 +322,70 @@ fun MusicApp() {
                     )
                 }
                 else -> Column {
-                    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-                        listOf("Треки", "Исполнители", "Альбомы", "Плейлисты").forEachIndexed { i, name ->
-                            Tab(
-                                selected = tab == i,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScrollableTabRow(
+                            selectedTabIndex = tab,
+                            modifier = Modifier.weight(1f),
+                            edgePadding = 0.dp
+                        ) {
+                            listOf("Треки", "Исполнители", "Альбомы", "Плейлисты", "История")
+                                .forEachIndexed { i, name ->
+                                    Tab(
+                                        selected = tab == i,
+                                        onClick = {
+                                            selection.clear()
+                                            tab = i
+                                        },
+                                        text = { Text(name, maxLines = 1) }
+                                    )
+                                }
+                        }
+                        IconButton(onClick = {
+                            selection.clear()
+                            showProfile = true
+                        }) { Icon(AppIcons.Profile, "Профиль") }
+                    }
+                    if (tab < 4) {
+                        // что можно запустить на этой вкладке: каждый элемент это список треков
+                        val choices = when (tab) {
+                            0 -> listOf(list.flatMap { it.tracks })
+                            1 -> artists.map { it.tracks }
+                            2 -> list.map { it.tracks }
+                            else -> playlists.map { p -> p.trackIds.mapNotNull { byId[it] } }
+                        }.filter { it.isNotEmpty() }
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledIconButton(
+                                enabled = choices.isNotEmpty(),
                                 onClick = {
-                                    selection.clear()
-                                    tab = i
-                                },
-                                text = { Text(name, maxLines = 1) }
-                            )
+                                    // по возможности не тот исполнитель, альбом или плейлист, что играет
+                                    val other = choices.filter { group ->
+                                        group.none { it.id == player.current?.id }
+                                    }
+                                    player.playRandom(other.ifEmpty { choices }.random(), shuffled = tab == 0)
+                                }
+                            ) {
+                                Icon(AppIcons.Shuffle, "Включить случайно")
+                            }
+                            SortButton(sorts[tab]) { mode ->
+                                selection.clear()
+                                sorts = sorts.toMutableList().also { it[tab] = mode }
+                                saveSort(context, tab, mode)
+                                // новый порядок показываем с начала
+                                listOf(trackListState, artistListState, albumListState, playlistListState)[tab]
+                                    .requestScrollToItem(0)
+                            }
                         }
                     }
                     when (tab) {
-                        0 -> TrackList(list, trackListState, player, selection)
-                        1 -> ArtistList(artists, artistListState) { openedArtist = it.key }
-                        2 -> AlbumList(list, albumListState) { openedId = it.tracks.first().id }
-                        else -> PlaylistList(playlists, byId) { openedPlaylist = it.id }
+                        0 -> TrackList(list, trackListState, player, selection, sorts[0])
+                        1 -> ArtistList(artists, artistListState, sorts[1]) { openedArtist = it.key }
+                        2 -> AlbumList(list, albumListState, sorts[2]) { openedId = it.tracks.first().id }
+                        3 -> PlaylistList(playlists, byId, playlistListState, sorts[3]) { openedPlaylist = it.id }
+                        else -> HistoryList(history, historyListState, player, selection)
                     }
                 }
             }
@@ -338,7 +401,23 @@ fun MusicApp() {
     ) {
         NowPlayingScreen(
             player,
+            playlists = playlists,
             onClose = { showPlayer = false },
+            onDelete = { player.current?.let { delete(setOf(it.id)) } },
+            onNewPlaylist = {
+                player.current?.let {
+                    showPlayer = false
+                    editingPlaylist = null
+                    reorderingPlaylist = null
+                    newPlaylist = listOf(it.id)
+                }
+            },
+            onAddTo = { target ->
+                player.current?.let { track ->
+                    change(target.id) { it.copy(trackIds = (it.trackIds + track.id).distinct()) }
+                    toast(context, "Добавлено в «${target.name}»")
+                }
+            },
             onEdit = {
                 val track = albums?.flatMap { it.tracks }?.find { it.id == player.current?.id }
                 if (track != null) {

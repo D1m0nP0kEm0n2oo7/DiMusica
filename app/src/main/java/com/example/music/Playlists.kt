@@ -10,18 +10,22 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,15 +80,15 @@ fun deleteCover(context: Context, id: Long) {
 
 // Своя обложка, а если её нет, то обложка первого трека
 @Composable
-private fun PlaylistCover(playlist: Playlist, tracks: List<Track>, size: Dp) {
+private fun PlaylistCover(playlist: Playlist, tracks: List<Track>, modifier: Modifier, pixels: Int = 400) {
     val context = LocalContext.current
     val image = remember(playlist.id) {
         BitmapFactory.decodeFile(coverFile(context, playlist.id).path)?.asImageBitmap()
     }
     when {
-        image != null -> Image(image, null, Modifier.size(size), contentScale = ContentScale.Crop)
-        tracks.isNotEmpty() -> Cover(tracks.first().uri, size)
-        else -> Text("♪", Modifier.size(size))
+        image != null -> Image(image, null, modifier, contentScale = ContentScale.Crop)
+        tracks.isNotEmpty() -> Cover(tracks.first().uri, modifier, pixels)
+        else -> Box(modifier, contentAlignment = Alignment.Center) { Text("♪") }
     }
 }
 
@@ -92,18 +96,34 @@ private fun PlaylistCover(playlist: Playlist, tracks: List<Track>, size: Dp) {
 fun PlaylistList(
     playlists: List<Playlist>,
     byId: Map<Long, Track>,
+    state: LazyListState,
+    sort: SortMode,
     onOpen: (Playlist) -> Unit
 ) {
+    // id плейлиста это время его создания
+    val context = LocalContext.current
+    val sorted = remember(playlists, sort) {
+        val all = playlists.sortedByAlphabet { it.name }
+        when (sort) {
+            SortMode.NAME -> all
+            SortMode.ADDED -> all.sortedByDescending { it.id }
+            SortMode.LISTENED -> {
+                val time = loadListened(context)
+                all.sortedByDescending { list -> list.trackIds.sumOf { time[it] ?: 0L } }
+            }
+        }
+    }
     if (playlists.isEmpty()) {
         Text("Плейлистов пока нет. Выделите треки и нажмите «В плейлист».", Modifier.padding(16.dp))
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(playlists, key = { it.id }) { playlist ->
+    val rows = remember(sorted, sort) { sorted.withLetters(sort == SortMode.NAME) { it.name } }
+    LazyColumn(Modifier.fillMaxSize(), state = state) {
+        letterItems(rows, key = { it.id }) { playlist ->
             val tracks = playlist.trackIds.mapNotNull { byId[it] }
             ListItem(
-                leadingContent = { PlaylistCover(playlist, tracks, 56.dp) },
-                headlineContent = { Text(playlist.name) },
-                supportingContent = { Text("Треков: ${tracks.size}") },
+                leadingContent = { PlaylistCover(playlist, tracks, Modifier.size(56.dp)) },
+                headlineContent = { OneLine(playlist.name) },
+                supportingContent = { OneLine("Треков: ${tracks.size}") },
                 modifier = Modifier.clickable { onOpen(playlist) }
             )
         }
@@ -133,19 +153,49 @@ fun PlaylistScreen(
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            TextButton(onClick = onBack) { Text("← Плейлисты") }
-            Column(Modifier.padding(16.dp)) {
-                PlaylistCover(playlist, tracks, 200.dp)
-                Text(playlist.name, style = MaterialTheme.typography.headlineSmall)
-                OutlinedButton(onClick = onEdit) { Text("Редактировать плейлист") }
-                OutlinedButton(onClick = onReorder) { Text("Изменить порядок") }
-                OutlinedButton(onClick = { confirm = true }) { Text("Удалить плейлист") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                BackButton(onBack)
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(AppIcons.More, "Действия с плейлистом") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Редактировать плейлист") },
+                            onClick = { menu = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Изменить порядок") },
+                            onClick = { menu = false; onReorder() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Удалить плейлист") },
+                            onClick = { menu = false; confirm = true }
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                PlaylistCover(
+                    playlist, tracks,
+                    Modifier.fillMaxWidth(0.85f).aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
+                    1000
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    playlist.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center
+                )
+                Text("Треков: ${tracks.size}", textAlign = TextAlign.Center)
             }
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
             TrackRow(
                 track, player, selection,
-                leading = { Text("${index + 1}") },
+                leading = { TrackNumber(index + 1) },
                 onClick = { player.play(tracks, index) }
             )
         }
@@ -178,7 +228,7 @@ fun PlaylistEditorScreen(
             cover?.let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() }
         }
         if (picked != null) Image(picked, null, Modifier.size(180.dp))
-        else if (playlist != null) PlaylistCover(playlist, tracks, 180.dp)
+        else if (playlist != null) PlaylistCover(playlist, tracks, Modifier.size(180.dp))
         OutlinedButton(onClick = { picker.launch("image/*") }) { Text("Выбрать обложку") }
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
             label = { Text("Название") })
@@ -214,9 +264,9 @@ fun ReorderPlaylistScreen(
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 ReorderableItem(reorderState, key = track.id) { dragging ->
                     ListItem(
-                        leadingContent = { Text("${index + 1}") },
-                        headlineContent = { Text(track.title) },
-                        supportingContent = { Text(track.artist) },
+                        leadingContent = { TrackNumber(index + 1) },
+                        headlineContent = { OneLine(track.title) },
+                        supportingContent = { OneLine(track.artist) },
                         tonalElevation = if (dragging) 6.dp else 0.dp,
                         trailingContent = {
                             IconButton(onClick = {}, modifier = Modifier.draggableHandle()) {

@@ -43,7 +43,16 @@ private data class Entry(val letter: Char, val switch: Boolean = false)
 
 // Список с алфавитной полосой справа. names идут в том же порядке, что и строки списка
 @Composable
-fun IndexedList(names: List<String>, state: LazyListState, list: @Composable (Modifier) -> Unit) {
+fun IndexedList(
+    names: List<String>,
+    state: LazyListState,
+    showIndex: Boolean, // полоса нужна только при сортировке по алфавиту
+    list: @Composable (Modifier) -> Unit
+) {
+    if (!showIndex) {
+        list(Modifier.fillMaxSize())
+        return
+    }
     // Для каждой буквы номер первой строки; букв, которых нет в списке, на полосе тоже нет
     val positions = remember(names) {
         buildMap<Char, Int> {

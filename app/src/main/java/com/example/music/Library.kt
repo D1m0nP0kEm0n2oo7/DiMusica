@@ -13,7 +13,9 @@ data class Track(
     val albumId: Long,
     val album: String,
     val number: Int,
-    val uri: Uri
+    val uri: Uri,
+    val duration: Long, // в миллисекундах
+    val added: Long // когда файл появился на устройстве, в секундах
 )
 
 data class Album(val id: Long, val title: String, val artist: String, val tracks: List<Track>)
@@ -32,12 +34,16 @@ fun loadAlbums(context: Context): List<Album> {
     )
     // Поле «исполнитель альбома» доступно с Android 11
     if (Build.VERSION.SDK_INT >= 30) columns += MediaStore.Audio.Media.ALBUM_ARTIST
+    columns += MediaStore.Audio.Media.DURATION
+    columns += MediaStore.Audio.Media.DATE_ADDED
     context.contentResolver.query(
         collection, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null
     )?.use { c ->
+        val durationColumn = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        val addedColumn = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
         while (c.moveToNext()) {
             val id = c.getLong(0)
-            if (c.columnCount > 6) {
+            if (Build.VERSION.SDK_INT >= 30) {
                 c.getString(6)?.takeIf { it.isNotBlank() }?.let { albumArtists[id] = it }
             }
             tracks.add(
@@ -48,7 +54,9 @@ fun loadAlbums(context: Context): List<Album> {
                     albumId = c.getLong(3),
                     album = c.getString(4) ?: "Неизвестный альбом",
                     number = c.getInt(5),
-                    uri = ContentUris.withAppendedId(collection, id)
+                    uri = ContentUris.withAppendedId(collection, id),
+                    duration = c.getLong(durationColumn),
+                    added = c.getLong(addedColumn)
                 )
             )
         }

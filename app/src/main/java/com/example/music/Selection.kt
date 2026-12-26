@@ -33,9 +33,9 @@ fun SelectionTopBar(selection: Selection, visible: List<Track>) {
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = { selection.clear() }) { Text("✕") }
+            IconButton(onClick = { selection.clear() }) { Icon(AppIcons.Close, "Отменить выбор") }
             Text("Выбрано: ${selection.ids.size}", Modifier.weight(1f))
-            TextButton(onClick = { selection.selectAll(visible) }) { Text("Выбрать все") }
+            IconButton(onClick = { selection.selectAll(visible) }) { Icon(AppIcons.SelectAll, "Выбрать все") }
         }
     }
 }
@@ -57,13 +57,13 @@ fun SelectionBottomBar(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (onRemove != null) {
-                Button(onClick = onRemove) { Text("Убрать из плейлиста") }
+                FilledIconButton(onClick = onRemove) { Icon(AppIcons.PlaylistRemove, "Убрать из плейлиста") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = onDelete) { Text("Удалить") }
-                TextButton(onClick = onAlbum) { Text("В альбом") }
+                IconButton(onClick = onDelete) { Icon(AppIcons.Delete, "Удалить") }
+                IconButton(onClick = onAlbum) { Icon(AppIcons.Album, "В альбом") }
                 Box {
-                    TextButton(onClick = { menu = true }) { Text("В плейлист") }
+                    IconButton(onClick = { menu = true }) { Icon(AppIcons.PlaylistAdd, "В плейлист") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
                             text = { Text("+ Новый плейлист") },
