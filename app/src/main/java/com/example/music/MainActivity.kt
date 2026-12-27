@@ -19,8 +19,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.music.ui.theme.MusicTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +54,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicApp() {
     val context = LocalContext.current
@@ -115,6 +122,23 @@ fun MusicApp() {
         }
     }
 
+    // Обновление свайпом: старый список виден, пока не готов новый
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    fun refresh() {
+        refreshing = true
+        scope.launch {
+            try {
+                scanMusic(context)
+                val fresh = withContext(Dispatchers.IO) { loadAlbums(context) }
+                clearCoverCache()
+                albums = fresh
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
     // Если музыку остановили, закрываем большой экран
     LaunchedEffect(player.current == null) {
         if (player.current == null) showPlayer = false
@@ -124,6 +148,10 @@ fun MusicApp() {
     val opened = list?.find { album -> album.tracks.any { it.id == openedId } }
     val artists = remember(list) { groupArtists(list.orEmpty()) }
     val artist = artists.find { it.key == openedArtist }
+    // помним место в списке исполнителя, чтобы вернуться туда же из альбома
+    val artistScreenState = remember(openedArtist) { LazyListState() }
+    // какие альбомы развёрнуты; у нового исполнителя все свёрнуты
+    var expandedAlbums by remember(openedArtist) { mutableStateOf(emptySet<Long>()) }
 
     val selection = remember { Selection() }
     val byId = remember(list) { list.orEmpty().flatMap { it.tracks }.associateBy { it.id } }
@@ -289,13 +317,34 @@ fun MusicApp() {
                         }
                     )
                 }
-                list.isEmpty() -> Text("Музыка не найдена", Modifier.padding(16.dp))
+                list.isEmpty() -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { refresh() },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // прокрутка нужна, чтобы свайп работал и на пустом экране
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Text("Музыка не найдена. Потяните вниз, чтобы поискать снова.", Modifier.padding(16.dp))
+                    }
+                }
                 artist != null -> {
                     BackHandler { openedArtist = null }
-                    ArtistScreen(artist, player, selection, onBack = {
-                        selection.clear()
-                        openedArtist = null
-                    })
+                    ArtistScreen(
+                        artist, player, selection, artistScreenState,
+                        expanded = expandedAlbums,
+                        onToggle = { id ->
+                            expandedAlbums =
+                                if (id in expandedAlbums) expandedAlbums - id else expandedAlbums + id
+                        },
+                        onBack = {
+                            selection.clear()
+                            openedArtist = null
+                        },
+                        onOpenAlbum = {
+                            selection.clear()
+                            openedId = it.tracks.first().id
+                        }
+                    )
                 }
                 playlist != null -> {
                     BackHandler { openedPlaylist = null }
@@ -380,12 +429,18 @@ fun MusicApp() {
                             }
                         }
                     }
-                    when (tab) {
-                        0 -> TrackList(list, trackListState, player, selection, sorts[0])
-                        1 -> ArtistList(artists, artistListState, sorts[1]) { openedArtist = it.key }
-                        2 -> AlbumList(list, albumListState, sorts[2]) { openedId = it.tracks.first().id }
-                        3 -> PlaylistList(playlists, byId, playlistListState, sorts[3]) { openedPlaylist = it.id }
-                        else -> HistoryList(history, historyListState, player, selection)
+                    PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = { refresh() },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        when (tab) {
+                            0 -> TrackList(list, trackListState, player, selection, sorts[0])
+                            1 -> ArtistList(artists, artistListState, sorts[1]) { openedArtist = it.key }
+                            2 -> AlbumList(list, albumListState, sorts[2]) { openedId = it.tracks.first().id }
+                            3 -> PlaylistList(playlists, byId, playlistListState, sorts[3]) { openedPlaylist = it.id }
+                            else -> HistoryList(history, historyListState, player, selection)
+                        }
                     }
                 }
             }

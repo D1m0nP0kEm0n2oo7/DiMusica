@@ -79,6 +79,15 @@ class PlaybackService : MediaSessionService() {
 
 data class NowPlaying(val id: Long, val title: String, val artist: String)
 
+// Строка очереди. index: место трека в плеере
+data class QueueItem(val index: Int, val track: NowPlaying)
+
+private fun MediaItem.toNowPlaying() = NowPlaying(
+    mediaId.toLong(),
+    mediaMetadata.title.toString(),
+    mediaMetadata.artist.toString()
+)
+
 // Что играло перед редактированием: очередь, трек и место в нём
 data class Resume(val ids: List<Long>, val id: Long, val position: Long)
 
@@ -91,6 +100,10 @@ class Player(context: Context) {
     var shuffle by mutableStateOf(false)
         private set
     var repeat by mutableIntStateOf(Media3Player.REPEAT_MODE_ALL)
+        private set
+    var currentIndex by mutableIntStateOf(0)
+        private set
+    var queueVersion by mutableIntStateOf(0) // растёт, когда меняется состав очереди
         private set
 
     private var controller: MediaController? = null
@@ -105,7 +118,10 @@ class Player(context: Context) {
                 val c = future.get()
                 controller = c
                 c.addListener(object : Media3Player.Listener {
-                    override fun onEvents(player: Media3Player, events: Media3Player.Events) = sync()
+                    override fun onEvents(player: Media3Player, events: Media3Player.Events) {
+                        if (events.contains(Media3Player.EVENT_TIMELINE_CHANGED)) queueVersion++
+                        sync()
+                    }
                 })
                 sync()
             }
@@ -114,16 +130,32 @@ class Player(context: Context) {
 
     private fun sync() {
         val c = controller ?: return
-        current = c.currentMediaItem?.let {
-            NowPlaying(
-                it.mediaId.toLong(),
-                it.mediaMetadata.title.toString(),
-                it.mediaMetadata.artist.toString()
-            )
-        }
+        current = c.currentMediaItem?.toNowPlaying()
+        currentIndex = c.currentMediaItemIndex
         isPlaying = c.isPlaying
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
+    }
+
+    // Очередь в том порядке, в котором она играет, с учётом перемешивания
+    fun queue(): List<QueueItem> {
+        val c = controller ?: return emptyList()
+        val timeline = c.currentTimeline
+        val shuffled = c.shuffleModeEnabled
+        return buildList {
+            var i = timeline.getFirstWindowIndex(shuffled)
+            while (i != C.INDEX_UNSET) {
+                add(QueueItem(i, c.getMediaItemAt(i).toNowPlaying()))
+                i = timeline.getNextWindowIndex(i, Media3Player.REPEAT_MODE_OFF, shuffled)
+            }
+        }
+    }
+
+    // Включить трек из очереди, сама очередь не меняется
+    fun playAt(index: Int) {
+        val c = controller ?: return
+        c.seekTo(index, 0L)
+        c.play()
     }
 
     fun snapshot(): Resume? {

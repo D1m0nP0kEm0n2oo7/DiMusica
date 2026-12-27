@@ -2,9 +2,15 @@ package com.example.music
 
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 data class Track(
     val id: Long,
@@ -19,6 +25,22 @@ data class Track(
 )
 
 data class Album(val id: Long, val title: String, val artist: String, val tracks: List<Track>)
+
+// Просим Android поискать новые файлы в папках «Музыка» и «Загрузки».
+// Ждём не дольше 10 секунд, чтобы обновление не зависло
+suspend fun scanMusic(context: Context) {
+    val paths = listOf(Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_DOWNLOADS)
+        .map { Environment.getExternalStoragePublicDirectory(it).path }
+        .toTypedArray()
+    val left = AtomicInteger(paths.size)
+    withTimeoutOrNull(10_000) {
+        suspendCancellableCoroutine<Unit> { done ->
+            MediaScannerConnection.scanFile(context, paths, null) { _, _ ->
+                if (left.decrementAndGet() == 0) done.resume(Unit)
+            }
+        }
+    }
+}
 
 fun loadAlbums(context: Context): List<Album> {
     val tracks = mutableListOf<Track>()

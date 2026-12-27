@@ -1,12 +1,18 @@
 package com.example.music
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,6 +158,19 @@ fun Cover(uri: Uri, modifier: Modifier, pixels: Int = 400) {
     }
 }
 
+// Копирует «Альбом - Исполнитель»
+fun copyAlbumName(context: Context, album: Album) {
+    val text = if (album.artist == "Разные исполнители") album.title
+    else "${album.title} - ${album.artist}"
+    context.getSystemService(ClipboardManager::class.java)
+        .setPrimaryClip(ClipData.newPlainText("Альбом", text))
+    // с Android 13 система сама показывает, что текст скопирован
+    if (Build.VERSION.SDK_INT < 33) {
+        Toast.makeText(context, "Скопировано: $text", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumList(
     albums: List<Album>,
@@ -193,7 +212,10 @@ fun AlbumList(
                             Text(", ${formatDuration(album.tracks.sumOf { it.duration })}", maxLines = 1)
                         }
                     },
-                    modifier = Modifier.clickable { onOpen(album) }
+                    modifier = Modifier.combinedClickable(
+                        onClick = { onOpen(album) },
+                        onLongClick = { copyAlbumName(context, album) }
+                    )
                 )
             }
         }
@@ -227,6 +249,7 @@ fun TrackNumber(number: Int) {
     Text("$number", Modifier.width(32.dp), textAlign = TextAlign.Center, maxLines = 1)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumScreen(
     album: Album,
@@ -236,6 +259,7 @@ fun AlbumScreen(
     onEdit: (EditTarget) -> Unit,
     onReorder: () -> Unit
 ) {
+    val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -273,6 +297,10 @@ fun AlbumScreen(
                 Spacer(Modifier.height(16.dp))
                 Text(
                     album.title,
+                    modifier = Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = { copyAlbumName(context, album) }
+                    ),
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center
                 )

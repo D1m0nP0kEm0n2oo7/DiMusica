@@ -5,8 +5,12 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -32,6 +36,8 @@ fun NowPlayingScreen(
 ) {
     val track = player.current ?: return
     BackHandler { onClose() }
+    var showQueue by remember { mutableStateOf(false) }
+    if (showQueue) QueueSheet(player) { showQueue = false }
 
     // Surface не пропускает нажатия к списку под ним
     Surface(
@@ -73,8 +79,47 @@ fun NowPlayingScreen(
             SeekBar(player, showTime = true)
             Spacer(Modifier.height(16.dp))
             PlayerButtons(player)
-            // отступ снизу поднимает обложку и управление
-            Spacer(Modifier.height(48.dp))
+            // кнопка снизу заодно поднимает обложку и управление
+            IconButton(onClick = { showQueue = true }) { Icon(AppIcons.Queue, "Очередь") }
+        }
+    }
+}
+
+// Очередь выезжает снизу и открывается на текущем треке
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueSheet(player: Player, onClose: () -> Unit) {
+    val queue = remember(player.queueVersion, player.shuffle) { player.queue() }
+    val state = rememberLazyListState(
+        queue.indexOfFirst { it.index == player.currentIndex }.coerceAtLeast(0)
+    )
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Text(
+            "Очередь",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyColumn(state = state) {
+            items(queue, key = { it.index }) { item ->
+                val color = if (item.index == player.currentIndex) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                ListItem(
+                    leadingContent = { Cover(trackUri(item.track.id), 48.dp) },
+                    headlineContent = { OneLine(item.track.title, color) },
+                    supportingContent = { OneLine(item.track.artist) },
+                    // цвет строки такой же, как у самой панели
+                    colors = ListItemDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor),
+                    modifier = Modifier.clickable {
+                        if (item.index != player.currentIndex) player.playAt(item.index)
+                    }
+                )
+            }
         }
     }
 }

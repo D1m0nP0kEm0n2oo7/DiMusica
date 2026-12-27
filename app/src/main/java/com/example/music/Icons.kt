@@ -42,6 +42,7 @@ object AppIcons {
     val RepeatOne = icon("$REPEAT M11 10.5l1.5-1v5")
     val Back = icon("M19 12H5 M11 6l-6 6 6 6")
     val Profile = icon("M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M4 21c0-4 4-6 8-6s8 2 8 6")
+    val Queue = icon("M3 6h18 M3 12h11 M3 18h11 M17 12l5 3-5 3Z")
     val Collapse = icon("M6 9l6 6 6-6")
     val Edit = icon("M4 20l1-4L16 5l3 3L8 19Z M14 7l3 3")
     val Close = icon("M6 6l12 12 M18 6L6 18")

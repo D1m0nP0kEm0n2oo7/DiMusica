@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,14 +141,20 @@ fun ArtistList(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ArtistScreen(
     artist: Artist,
     player: Player,
     selection: Selection,
-    onBack: () -> Unit
+    state: LazyListState,
+    expanded: Set<Long>, // id развёрнутых альбомов
+    onToggle: (Long) -> Unit,
+    onBack: () -> Unit,
+    onOpenAlbum: (Album) -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    val context = LocalContext.current
+    LazyColumn(Modifier.fillMaxSize(), state = state) {
         item {
             BackButton(onBack)
             Text(
@@ -157,22 +164,39 @@ fun ArtistScreen(
             )
         }
         artist.albums.forEach { album ->
+            val open = album.id in expanded
             item(key = "album-${album.id}") {
                 Row(
-                    Modifier.padding(16.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = { onOpenAlbum(album) },
+                            onLongClick = { copyAlbumName(context, album) }
+                        )
+                        .padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Cover(album.tracks.first().uri, 72.dp)
+                    Cover(album.tracks.first().uri, 96.dp)
                     Text(
                         album.title,
+                        // название занимает всё место до стрелки
+                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    IconButton(onClick = { onToggle(album.id) }) {
+                        Icon(
+                            AppIcons.Collapse,
+                            if (open) "Свернуть альбом" else "Развернуть альбом",
+                            // у развёрнутого альбома стрелка смотрит вверх
+                            modifier = Modifier.rotate(if (open) 180f else 0f)
+                        )
+                    }
                 }
             }
-            itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
+            if (open) itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRow(
                     track, player, selection,
                     leading = { TrackNumber(index + 1) },
