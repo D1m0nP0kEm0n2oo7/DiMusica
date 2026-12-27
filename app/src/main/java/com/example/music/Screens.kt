@@ -305,6 +305,7 @@ fun AlbumScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(album.artist, textAlign = TextAlign.Center)
+                if (album.year > 0) Text("${album.year}", textAlign = TextAlign.Center)
             }
         }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->

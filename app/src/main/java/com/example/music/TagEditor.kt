@@ -16,12 +16,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
@@ -124,10 +126,14 @@ fun readPicture(context: Context, uri: Uri): ByteArray? {
     }.toByteArray()
 }
 
-// «Исполнитель альбома» читаем прямо из файла
-private fun readAlbumArtist(context: Context, uri: Uri): String =
+// «1975-08», а без месяца просто «1975»
+private fun dateText(year: String, month: String): String =
+    if (month.isEmpty()) year else "$year-${month.padStart(2, '0')}"
+
+// Читаем один тег прямо из файла
+fun readTag(context: Context, uri: Uri, key: String): String =
     context.contentResolver.openFileDescriptor(uri, "r")?.use {
-        TagLib.getMetadata(it.dup().detachFd())?.propertyMap?.get("ALBUMARTIST")?.firstOrNull()
+        TagLib.getMetadata(it.dup().detachFd())?.propertyMap?.get(key)?.firstOrNull()
     } ?: ""
 
 @Composable
@@ -144,6 +150,9 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
     var albumArtist by remember { mutableStateOf("") }
     var oldAlbumArtist by remember { mutableStateOf<String?>(null) } // null, пока читаем
     var cover by remember { mutableStateOf<ByteArray?>(null) }
+    var year by remember { mutableStateOf("") }
+    var month by remember { mutableStateOf("") }
+    var oldDate by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
@@ -151,7 +160,17 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
 
     LaunchedEffect(Unit) {
         val values = withContext(Dispatchers.IO) {
-            target.tracks.map { readAlbumArtist(context, it.uri) }.distinct()
+            target.tracks.map { readTag(context, it.uri, "ALBUMARTIST") }.distinct()
+        }
+        if (target.isAlbum) {
+            val dates = withContext(Dispatchers.IO) {
+                target.tracks.map { parseDate(readTag(context, it.uri, "DATE")) }.distinct()
+            }
+            val (y, m) = dates.singleOrNull() ?: (0 to 0)
+            year = if (y > 0) "$y" else ""
+            month = if (m > 0) "$m" else ""
+            // в новом альбоме записываем дату всем трекам
+            oldDate = if (target.isNew) "" else dateText(year, month)
         }
         albumArtist = values.singleOrNull() ?: "" // у треков разные значения
         oldAlbumArtist = albumArtist
@@ -175,6 +194,8 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
         if (albumArtist.isNotBlank() && albumArtist != oldAlbumArtist) {
             tags["ALBUMARTIST"] = albumArtist
         }
+        val date = dateText(year, month)
+        if (year.length == 4 && date != oldDate) tags["DATE"] = date
         return Changes(tags, cover)
     }
 
@@ -241,9 +262,27 @@ fun TagEditorScreen(target: EditTarget, onCancel: () -> Unit, onSaved: () -> Uni
             label = { Text("Исполнитель альбома") })
         OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(),
             label = { Text("Альбом") })
+        if (target.isAlbum) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                year,
+                { text -> year = text.filter { it in '0'..'9' }.take(4) },
+                Modifier.weight(1f),
+                label = { Text("Год выхода") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            OutlinedTextField(
+                month,
+                { text -> month = text.filter { it in '0'..'9' }.take(2) },
+                Modifier.weight(1f),
+                label = { Text("Месяц (1–12)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                enabled = !saving && oldAlbumArtist != null &&
+                enabled = !saving && oldAlbumArtist != null && (year.isEmpty() || year.length == 4) &&
+                        // месяц без года не записать
+                        (month.isEmpty() || (year.length == 4 && month.toInt() in 1..12)) &&
                         (!target.isNew || (album.isNotBlank() && albumArtist.isNotBlank())),
                 onClick = {
                     val changes = buildChanges()

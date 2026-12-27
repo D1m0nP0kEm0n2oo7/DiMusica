@@ -32,7 +32,8 @@ fun groupArtists(albums: List<Album>): List<Artist> =
             albums = albums.mapNotNull { album ->
                 val tracks = album.tracks.filter { artistKey(it) == key }
                 if (tracks.isEmpty()) null else album.copy(tracks = tracks)
-            }
+            // от старых к новым, альбомы без года в конце
+            }.sortedBy { if (it.year > 0) it.year * 100 + it.month else Int.MAX_VALUE }
         )
     }.sortedBy { it.key }
 
@@ -178,14 +179,19 @@ fun ArtistScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Cover(album.tracks.first().uri, 96.dp)
-                    Text(
-                        album.title,
-                        // название занимает всё место до стрелки
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // название занимает всё место до стрелки
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            album.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (album.year > 0) Text(
+                            "${album.year}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = { onToggle(album.id) }) {
                         Icon(
                             AppIcons.Collapse,
